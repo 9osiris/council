@@ -514,5 +514,92 @@ md = to_markdown(res)
 check("transcript shows per-agent spend",
       "maya=30" in md and "theo=25" in md)
 
+# --- json output ---
+
+res.finish("done!")
+d = res.to_dict()
+check("to_dict carries the run",
+      d["pattern"] == "debate" and d["answer"] == "done!"
+      and len(d["turns"]) == 3)
+check("to_dict turn shape",
+      d["turns"][0]["speaker"] == "maya"
+      and d["turns"][0]["usage"]["total_tokens"] == 15)
+check("to_dict usage and spend",
+      d["usage"]["total_tokens"] == 55
+      and d["spend_by_agent"]["theo"]["total_tokens"] == 25)
+check("to_dict is json serializable",
+      json.loads(json.dumps(d))["answer"] == "done!")
+
+import contextlib
+import io
+
+old_make = cli_mod.make_client
+cli_mod.make_client = lambda args: ScriptedClient(debate_resp)
+ns = cli_mod.build_parser().parse_args(
+    ["debate", "tabs or spaces?", "--agent", "pro: argue for",
+     "--agent", "con: argue against", "--rounds", "1", "--json"])
+buf = io.StringIO()
+try:
+    with contextlib.redirect_stdout(buf):
+        cli_mod.cmd_debate(ns)
+    parsed = json.loads(buf.getvalue())
+    check("cli --json prints only json", parsed["pattern"] == "debate")
+    check("cli --json has turns and answer",
+          len(parsed["turns"]) > 0 and bool(parsed["answer"]))
+except Exception as e:
+    print("cli --json raised: %s" % e)
+    check("cli --json prints only json", False)
+    check("cli --json has turns and answer", False)
+cli_mod.make_client = old_make
+
+# --- max_tokens per agent ---
+
+class CapClient:
+    """records the max_tokens each call was made with."""
+    def __init__(self):
+        self.caps = []
+    def chat(self, messages, model=None, temperature=None, max_tokens=None):
+        self.caps.append(max_tokens)
+        return "ok", {"prompt_tokens": 1, "completion_tokens": 1,
+                      "total_tokens": 2}
+    def chat_tools(self, messages, tools, model=None, temperature=None,
+                   max_tokens=None):
+        self.caps.append(max_tokens)
+        return "ok", {"prompt_tokens": 1, "completion_tokens": 1,
+                      "total_tokens": 2}, []
+
+cap = CapClient()
+Agent("a", "r", max_tokens=64).say("hi", cap)
+check("say passes max_tokens", cap.caps == [64])
+cap = CapClient()
+Agent("a", "r").say("hi", cap)
+check("no cap sends none", cap.caps == [None])
+from council.tools import resolve as resolve_tools
+cap = CapClient()
+Agent("a", "r", tools=resolve_tools(["calc"]),
+      max_tokens=32).act("hi", cap)
+check("act passes max_tokens to tool calls", cap.caps == [32])
+check("from_dict reads max_tokens",
+      Agent.from_dict({"name": "x", "max_tokens": 128}).max_tokens == 128)
+try:
+    Agent("a", "r", max_tokens=0)
+    check("max_tokens under 1 rejected", False)
+except ValueError:
+    check("max_tokens under 1 rejected", True)
+ns = cli_mod.build_parser().parse_args(
+    ["pipeline", "task", "--stage", "a: r", "--max-tokens", "99"])
+check("cli parses --max-tokens", ns.max_tokens == 99)
+agents = [Agent("a", "r"), Agent("b", "r", max_tokens=5)]
+cli_mod.give_tools(agents, ns)
+check("cli cap overrides per-agent cap",
+      [a.max_tokens for a in agents] == [99, 99])
+ns = cli_mod.build_parser().parse_args(
+    ["pipeline", "task", "--stage", "a: r", "--max-tokens", "0"])
+try:
+    cli_mod.give_tools([Agent("a", "r")], ns)
+    check("cli rejects --max-tokens 0", False)
+except ValueError:
+    check("cli rejects --max-tokens 0", True)
+
 print("\n%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)
