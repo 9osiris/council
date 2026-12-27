@@ -14,6 +14,11 @@ class Turn:
     def __repr__(self):
         return "Turn(%r, %r...)" % (self.speaker, self.text[:30])
 
+    def to_dict(self):
+        return {"speaker": self.speaker, "text": self.text,
+                "kind": self.kind, "usage": dict(self.usage),
+                "seconds": round(self.seconds, 3)}
+
 
 class RunResult:
     def __init__(self, pattern, task):
@@ -50,6 +55,15 @@ class RunResult:
             for k in row:
                 row[k] += t.usage.get(k, 0)
         return per
+
+    def to_dict(self):
+        """the whole run as plain json-able data, for --json and scripts."""
+        return {"pattern": self.pattern, "task": self.task,
+                "answer": self.answer, "seconds": round(self.seconds, 3),
+                "turns": [t.to_dict() for t in self.turns],
+                "usage": self.usage_totals(),
+                "spend_by_agent": self.spend_by_agent(),
+                "extra": self.extra}
 
 
 def merge_usage(a, b):

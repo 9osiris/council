@@ -32,12 +32,21 @@ def add_common(p):
                    help="write the full transcript as markdown")
     p.add_argument("--quiet", action="store_true",
                    help="print only the final answer")
+    p.add_argument("--json", action="store_true",
+                   help="print the whole run as json, nothing else")
     p.add_argument("--tools", default=None,
                    help="comma-separated tool names for the agents, e.g. calc")
+    p.add_argument("--max-tokens", type=int, default=None,
+                   help="cap completion tokens per agent turn")
 
 
 def give_tools(agents, args):
-    """attach --tools to the participant agents, if the flag was given."""
+    """attach --tools and --max-tokens to the participant agents."""
+    if getattr(args, "max_tokens", None) is not None:
+        if args.max_tokens < 1:
+            raise ValueError("--max-tokens must be at least 1")
+        for agent in agents:
+            agent.max_tokens = args.max_tokens
     if args.tools:
         tools = resolve_tools(
             [n.strip() for n in args.tools.split(",") if n.strip()])
@@ -70,10 +79,12 @@ def printer(quiet):
     return show
 
 
-def save_transcript(result, path):
+def save_transcript(result, path, quiet=False):
     with open(path, "w") as f:
         f.write(to_markdown(result))
-    print("saved transcript to %s" % path)
+    # keep stdout pure json when --json is on
+    print("saved transcript to %s" % path,
+          file=sys.stderr if quiet else sys.stdout)
 
 
 def cmd_init(args):
@@ -87,9 +98,10 @@ def cmd_init(args):
 def cmd_run(args):
     cfg = load_config(args.config)
     client = make_client(args)
-    out = printer(args.quiet)
+    out = printer(args.quiet or args.json)
     pattern = cfg["pattern"]
     agents = cfg["agents"]
+    give_tools(agents, args)
     p = cfg["params"]
     if pattern == "debate":
         result = debate(client, p["question"], agents,
@@ -109,14 +121,16 @@ def cmd_run(args):
 
 def finish(result, args):
     usage = result.usage_totals()
-    if not args.quiet:
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2))
+    elif not args.quiet:
         print("\n== final answer ==\n%s" % result.answer.strip())
         print("\n(%d turns, %.1fs, %d tokens)" % (
             len(result.turns), result.seconds, usage["total_tokens"]))
     else:
         print(result.answer.strip())
     if args.save:
-        save_transcript(result, args.save)
+        save_transcript(result, args.save, quiet=args.json)
 
 
 def cmd_debate(args):
@@ -127,7 +141,7 @@ def cmd_debate(args):
     give_tools(agents, args)
     judge = parse_agent(args.judge) if args.judge else None
     result = debate(make_client(args), args.question, agents,
-                    rounds=args.rounds, judge=judge, out=printer(args.quiet))
+                    rounds=args.rounds, judge=judge, out=printer(args.quiet or args.json))
     finish(result, args)
 
 
@@ -139,7 +153,7 @@ def cmd_vote(args):
         sys.exit("vote needs at least two --option")
     give_tools(agents, args)
     result = vote(make_client(args), args.topic, args.option, agents,
-                  out=printer(args.quiet))
+                  out=printer(args.quiet or args.json))
     finish(result, args)
 
 
@@ -150,7 +164,7 @@ def cmd_supervise(args):
         sys.exit("supervise needs at least one --worker")
     give_tools(workers, args)
     result = supervise(make_client(args), args.task, supervisor, workers,
-                       out=printer(args.quiet))
+                       out=printer(args.quiet or args.json))
     finish(result, args)
 
 
@@ -160,7 +174,7 @@ def cmd_pipeline(args):
         sys.exit("pipeline needs at least one --stage")
     give_tools(stages, args)
     result = pipeline(make_client(args), args.task, stages,
-                      out=printer(args.quiet))
+                      out=printer(args.quiet or args.json))
     finish(result, args)
 
 
@@ -171,7 +185,7 @@ def cmd_fanout(args):
     give_tools(workers, args)
     reducer = parse_agent(args.reducer) if args.reducer else None
     result = fanout(make_client(args), args.task, workers, reducer=reducer,
-                    out=printer(args.quiet))
+                    out=printer(args.quiet or args.json))
     finish(result, args)
 
 

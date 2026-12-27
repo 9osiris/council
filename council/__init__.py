@@ -7,7 +7,7 @@ from .patterns import debate, fanout, pipeline, supervise, vote
 from .run import RunResult, Turn
 from .tools import Tool, blackboard_tools, register
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 __all__ = ["Agent", "Blackboard", "BudgetExceeded", "ChatClient",
            "RunResult", "Turn", "Tool", "blackboard_tools", "register",
            "debate", "vote", "supervise", "pipeline",

@@ -13,7 +13,7 @@ class BudgetExceeded(Exception):
 class Agent:
     def __init__(self, name, role, system=None, model=None, temperature=0.7,
                  budget_tokens=None, prompt_price=0.0, completion_price=0.0,
-                 tools=None, max_tool_steps=3):
+                 tools=None, max_tool_steps=3, max_tokens=None):
         self.name = name
         self.role = role
         self.system = system
@@ -28,6 +28,10 @@ class Agent:
         self.tools = list(tools) if tools else []
         # how many tool-call rounds before the model must just answer
         self.max_tool_steps = max_tool_steps
+        # optional cap on completion tokens per api call
+        if max_tokens is not None and max_tokens < 1:
+            raise ValueError("max_tokens must be at least 1")
+        self.max_tokens = max_tokens
         self.tokens_used = 0
         self.cost_used = 0.0
 
@@ -79,7 +83,8 @@ class Agent:
             {"role": "user", "content": prompt},
         ]
         text, usage = client.chat(messages, model=self.model,
-                                  temperature=self.temperature)
+                                  temperature=self.temperature,
+                                  max_tokens=self.max_tokens)
         self.spend(usage)
         return text, usage
 
@@ -112,7 +117,7 @@ class Agent:
             self._check_budget()
             text, usage, calls = client.chat_tools(
                 messages, schemas, model=self.model,
-                temperature=self.temperature)
+                temperature=self.temperature, max_tokens=self.max_tokens)
             self.spend(usage)
             total = merge_usage(total, usage)
             if not calls or rounds >= max_tool_steps:
@@ -147,7 +152,8 @@ class Agent:
             # one last plain call so the model answers with the results
             self._check_budget()
             text, usage = client.chat(messages, model=self.model,
-                                      temperature=self.temperature)
+                                      temperature=self.temperature,
+                                      max_tokens=self.max_tokens)
             self.spend(usage)
             total = merge_usage(total, usage)
         return text, total, tool_turns
@@ -162,7 +168,8 @@ class Agent:
                    prompt_price=d.get("prompt_price", 0.0),
                    completion_price=d.get("completion_price", 0.0),
                    tools=tools,
-                   max_tool_steps=d.get("max_tool_steps", 3))
+                   max_tool_steps=d.get("max_tool_steps", 3),
+                   max_tokens=d.get("max_tokens"))
 
     def __repr__(self):
         return "Agent(%r)" % self.name
