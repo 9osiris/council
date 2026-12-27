@@ -67,7 +67,10 @@ council fanout "name this project" \
 
 `--save transcript.md` writes the full run (every turn, the final answer,
 token counts) as markdown. `--quiet` prints only the final answer.
-`--model`, `--base-url`, `--api-key`, `--timeout` override the defaults.
+`--json` prints the whole run as json (pattern, task, answer, every turn
+with its usage, totals, per-agent spend, and pattern extras like the vote
+tally) and nothing else, so it pipes into scripts. `--model`, `--base-url`,
+`--api-key`, `--timeout` override the defaults.
 
 ## config files
 
@@ -118,6 +121,13 @@ print(scout.report())
 budgets also work from config files (`budget_tokens`, `prompt_price`,
 `completion_price` per agent). per-agent totals show up in the saved
 markdown under stats as `spend by agent`.
+
+separate from the run budget, an agent can cap each single reply with
+`max_tokens` (config key of the same name, or `--max-tokens N` on the
+cli to cap every participant at once). it goes out as `max_tokens` on
+every api call that agent makes, tool rounds included, so one rambling
+agent cannot eat the whole run in a single turn. unset means no cap,
+the server default decides.
 
 ## tools
 
@@ -180,6 +190,7 @@ agents = [Agent("maya", "argue for"), Agent("theo", "argue against")]
 result = debate(client, "tabs or spaces?", agents, rounds=2)
 print(result.answer)
 print(result.usage_totals())
+print(result.to_dict())  # the whole run as plain json-able data
 ```
 
 there is also a `Blackboard`: a thread-safe shared scratchpad agents can
@@ -204,7 +215,7 @@ python tests/test_council.py
 python tests/test_tools.py
 ```
 
-119 checks: a scripted fake client drives all five patterns (debate shape,
+126 checks: a scripted fake client drives all five patterns (debate shape,
 vote tallies incl. ties and abstains, supervise split/merge, pipeline
 order, fanout reduce), budget enforcement (caps, pre-spent refusal,
 cost math, per-agent spend reporting), tool calling (schema, safe calc,
